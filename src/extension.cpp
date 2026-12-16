@@ -716,9 +716,10 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN7CGameUI5ThinkEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x0F\x82\xC4\x03\x00\x00\x83\xEC\x08\x6A\x10\x53\xE8\xF1\xFA\xF4\xFF",
-			"xx????xx?x?xx????",
-			(unsigned char *)"\x0F\x82\xC4\x03\x00\x00\x83\xEC\x08\x6A\x10\x53\x90\x90\x90\x90\x90",
+			// ja <skip>; sub esp, 8; push 0x10 (FL_ONTRAIN); push esi; call CBaseEntity::AddFlag -> NOP the call (CS:S build 11345315)
+			(unsigned char *)"\x0F\x87\x2A\x2A\x2A\x2A\x83\xEC\x08\x6A\x10\x56\xE8\x2A\x2A\x2A\x2A",
+			"xx????xxxxxxx????",
+			(unsigned char *)"\x0F\x87\x2A\x2A\x2A\x2A\x83\xEC\x08\x6A\x10\x56\x90\x90\x90\x90\x90",
 			"------------+++++",
 #elif defined KE_ARCH_X64
 			// ja <skip>; mov esi, 0x10 (FL_ONTRAIN); mov rdi, r12; call CBaseEntity::AddFlag -> NOP the call (CS:S build 11345315)
@@ -733,10 +734,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN17CMovementSpeedMod13InputSpeedModER11inputdata_t",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x0F\x85\x00\x00\x00\x00\x83\xEC\x0C\x57\xE8\x1D\xFF\xFF\xFF\x83\xC4\x10\x09\x83",
-			"xx????xx?xx????xx?xx",
-			(unsigned char *)"\x90\x90\x90\x90\x90\x90\x83\xEC\x0C\x57\xE8\x1D\xFF\xFF\xFF\x83\xC4\x10\x09\x83",
-			"++++++--------------",
+			// jne <FlashlightTurnOff vcall>; sub esp, 0xC; push [ebp+8]; call GetDisabledButtonMask; add esp, 0x10; or [esi+m_afButtonDisabled], eax (CS:S build 11345315)
+			(unsigned char *)"\x0F\x85\x2A\x2A\x2A\x2A\x83\xEC\x0C\xFF\x75\x08\xE8\x2A\x2A\x2A\x2A\x83\xC4\x10\x09\x86",
+			"xx????xxxxxxx????xxxxx",
+			(unsigned char *)"\x90\x90\x90\x90\x90\x90\x83\xEC\x0C\xFF\x75\x08\xE8\x2A\x2A\x2A\x2A\x83\xC4\x10\x09\x86",
+			"++++++----------------",
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\x0F\x85\x2A\x2A\x2A\x2A\x4C\x89\xEF\xE8\x0C\xFF\xFF\xFF\x41\x09",
 			"xx????xxxx????xx",
@@ -749,9 +751,10 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN14CTriggerCamera7DisableEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x0F\x84\x47\x02\x00\x00\xF6\x83\x40\x01\x00\x00\x20\x0F\x85",
-			"xx????xx?????xx",
-			(unsigned char *)"\x90\x90\x90\x90\x90\x90\xF6\x83\x40\x01\x00\x00\x20\x0F\x85",
+			// je <end> after m_hPlayer->IsAlive(); test byte ptr [esi+m_spawnflags], 0x20; jne (CS:S build 11345315)
+			(unsigned char *)"\x0F\x84\x2A\x2A\x2A\x2A\xF6\x86\x2A\x2A\x2A\x2A\x20\x0F\x85",
+			"xx????xx????xxx",
+			(unsigned char *)"\x90\x90\x90\x90\x90\x90\xF6\x86\x2A\x2A\x2A\x2A\x20\x0F\x85",
 			"++++++---------",
 #elif defined KE_ARCH_X64
 			// je <end> after m_hPlayer->IsAlive(); test byte ptr [rbx+m_spawnflags], 0x20; jne (CS:S build 11345315)
@@ -766,9 +769,10 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN14CTriggerCamera6EnableEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\xC6\x80\xFD\x00\x00\x00\x00\x8B\x83",
+			// mov byte ptr [edi+0xFD], 0 (m_takedamage = DAMAGE_NO); mov eax, [esi+m_spawnflags] (CS:S build 11345315)
+			(unsigned char *)"\xC6\x87\xFD\x00\x00\x00\x00\x8B\x86",
 			"xxxxxxxxx",
-			(unsigned char *)"\x90\x90\x90\x90\x90\x90\x90\x8B\x83",
+			(unsigned char *)"\x90\x90\x90\x90\x90\x90\x90\x8B\x86",
 			"+++++++--",
 #elif defined KE_ARCH_X64
 			// mov byte ptr [r12+0x191], 0 (m_takedamage = DAMAGE_NO) (CS:S build 11345315)
@@ -784,10 +788,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN14CTriggerCamera7DisableEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x74\x1A\x8B\x16\x8B\x92\x08\x02\x00\x00\x81\xFA\xF0\x09\x2A\x00\x0F\x85",
-			"x?xxxx????xx????xx",
-			(unsigned char *)"\xEB\x1A\x8B\x16\x8B\x92\x08\x02\x00\x00\x81\xFA\xF0\x09\x2A\x00\x0F\x85",
-			"+-----------------",
+			// je <skip> (m_nOldTakeDamage == m_takedamage); mov edx, [edi]; lea ecx, [ebx+x]; mov edx, [edx+0x208]; cmp edx, ecx; jne -> jmp (CS:S build 11345315)
+			(unsigned char *)"\x74\x1C\x8B\x17\x8D\x8B\x2A\x2A\x2A\x2A\x8B\x92\x08\x02\x00\x00\x39\xCA\x0F\x85",
+			"x?xxxx????xxxxxxxxxx",
+			(unsigned char *)"\xEB\x1C\x8B\x17\x8D\x8B\x2A\x2A\x2A\x2A\x8B\x92\x08\x02\x00\x00\x39\xCA\x0F\x85",
+			"+-------------------",
 #elif defined KE_ARCH_X64
 			// je <skip> (m_nOldTakeDamage == m_takedamage); mov rax, [r12]; lea rdx, [rip+x]; mov rax, [rax+0x410] -> jmp (CS:S build 11345315)
 			(unsigned char *)"\x74\x23\x49\x8B\x04\x24\x48\x8D\x15\x2A\x2A\x2A\x2A\x48\x8B\x80\x10\x04\x00\x00",
@@ -801,10 +806,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN11CBaseClient12FillUserInfoER13player_info_s",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x88\x46\x6C",
-			"xxx",
-			(unsigned char *)"\x90\x90\x90",
-			"+++",
+			// movzx eax, byte ptr [esi+0x1F0]; mov byte ptr [edx+0x6C], al (fakeplayer) -> NOP the store (CS:S build 11345315)
+			(unsigned char *)"\x0F\xB6\x86\x2A\x2A\x2A\x2A\x88\x42\x6C",
+			"xxx????xxx",
+			(unsigned char *)"\x0F\xB6\x86\x2A\x2A\x2A\x2A\x90\x90\x90",
+			"-------+++",
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\x41\x88\x44\x24\x6C",
 			"xxxxx",
@@ -817,8 +823,8 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN8CNetChan19ProcessPacketHeaderEP11netpacket_s",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x8B\x45\x08\x05\xA0\x2A\x2A\x2A\xFF\x75\xC8\x53\x50\x68\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A", // Pattern for first ConMsg call.
-			"xxxxx???xxxxxx????x????",
+			(unsigned char *)"\x05\xA0\x00\x00\x00\xFF\x75\x2A\x53\x50\x8B\x5D\x2A\x8D\x83\x2A\x2A\x2A\x2A\x50\xE8\x2A\x2A\x2A\x2A", // Pattern for first ConMsg call (CS:S build 11345315).
+			"xxxxxxx?xxxx?xx????xx????",
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\x31\xC0\x4C\x89\x45\xA8\x44\x89\x4D\xB0\xE8\x2A\x2A\x2A\x2A", // Pattern for first ConMsg call (CS:S build 11345315).
 			"xxxxxxxxxxx????",
@@ -833,8 +839,8 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_Z11NET_GetLongiP11netpacket_s",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x83\xC4\x0C\x50\xFF\xB6\x2A\x2A\x2A\x2A\x68\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A", // Pattern for first Msg call.
-			"xxxxxx????x????x????",
+			(unsigned char *)"\x83\xC4\x0C\x50\x8B\x55\x2A\x8D\x83\x2A\x2A\x2A\x2A\xFF\xB2\x2A\x2A\x2A\x2A\x50\xE8\x2A\x2A\x2A\x2A", // Pattern for first Msg call (CS:S build 11345315).
+			"xxxxxx?xx????xx????xx????",
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\xE8\x2A\x2A\x2A\x2A\x41\x8B\x2A\x2A\x2A\x2A\x2A\x48\x8D\x2A\x2A\x2A\x2A\x2A\x48\x89\xC2\x31\xC0\xE8\x2A\x2A\x2A\x2A", // Pattern for first Msg call.
 			"x????xx?????xx?????xxxxxx????",
@@ -849,10 +855,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN14CTriggerCamera12FollowTargetEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x0F\x84\xD6\x02\x00\x00\x83\xFA\xFF",
-			"xxxxxxxxx",
-			(unsigned char *)"\x90\x90\x90\x90\x90\x90\x83\xFA\xFF",
-			"++++++---",
+			// test esi, esi (m_hPlayer); je <ret>; lea edx, [ebx+g_pEntityList]; cmp esi, -1 (CS:S build 11345315)
+			(unsigned char *)"\x85\xF6\x0F\x84\x2A\x2A\x2A\x2A\x8D\x93\x2A\x2A\x2A\x2A\x83\xFE\xFF",
+			"xxxx????xx????xxx",
+			(unsigned char *)"\x85\xF6\x90\x90\x90\x90\x90\x90\x8D\x93\x2A\x2A\x2A\x2A\x83\xFE\xFF",
+			"--++++++---------",
 #elif defined KE_ARCH_X64
 			// test edx, edx; je <ret>; push rbp; movzx eax, dx: the m_hPlayer check now sits before the prologue (CS:S build 11345315)
 			(unsigned char *)"\x85\xD2\x0F\x84\x2A\x2A\x2A\x2A\x55\x0F\xB7\xC2",
@@ -864,15 +871,12 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		},
 		// 14: CGameMovement::LadderMove NOP out player->SetGravity( 0 );
 		{
-#if defined KE_ARCH_X86
-			// This is in a cloned function with a local symbol (_ZN13CGameMovement10LadderMoveEv.part.0), so use the preceding exported function as the scan anchor.
-			"_ZN13CGameMovement12CheckFallingEv",
-#elif defined KE_ARCH_X64
-			// Since CS:S build 11345315 LadderMove is no longer split into a .part.0 clone: scan it directly (the store is at +0x4B0).
+			// Since CS:S build 11345315 LadderMove is no longer split into a .part.0 clone: scan it directly
+			// (the store is at +0x510 on x86, +0x4B0 on x86_64).
 			"_ZN13CGameMovement10LadderMoveEv",
-#endif
 #if defined KE_ARCH_X86
-			(unsigned char *)"\xC7\x86\xA4\x02\x00\x00\x00\x00\x00\x00",
+			// mov dword ptr [edi+0x2A4], 0 (m_flGravity = 0) (CS:S build 11345315)
+			(unsigned char *)"\xC7\x87\xA4\x02\x00\x00\x00\x00\x00\x00",
 			"xxxxxxxxxx",
 			(unsigned char *)"\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90",
 			"++++++++++",
@@ -911,10 +915,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN12CZipPackFile11GetFileInfoEPKcRiRxS2_S2_Rt",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x75\x00\x8B\x09",
-			"x?xx",
-			(unsigned char *)"\x90\x90\x8B\x09",
-			"++--",
+			// cmp [ecx+0x18], edi (m_hFileName != lookup handle); jne <return false>; mov edx, [ecx] (CS:S build 11345315)
+			(unsigned char *)"\x39\x79\x18\x75\x2A\x8B\x11",
+			"xxxx?xx",
+			(unsigned char *)"\x39\x79\x18\x90\x90\x8B\x11",
+			"---++--",
 #elif defined KE_ARCH_X64
 			// cmp [rsi+0x18], rdi (m_hFileName != lookup handle); jne <return false>; mov edx, [rsi] (CS:S build 11345315)
 			(unsigned char *)"\x48\x39\x7E\x18\x75\x2A\x8B\x16",
@@ -929,10 +934,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN12CBaseGrenade7ExplodeEP10CGameTracei",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\xE8\x2A\x2A\x2A\x2A\x83\xC4\x10\x6A\x00\x6A\x00",
-			"x????xxxxxxx",
-			(unsigned char *)"\x90\x90\x90\x90\x90\x83\xC4\x10\x6A\x00\x6A\x00",
-			"+++++-------",
+			// add esp, 0x18; push eax ("Scorch"); push [ebp+0xC]; call UTIL_DecalTrace; lea eax, [esi+x]; add esp, 0x10; push 0; push 0 (CS:S build 11345315)
+			(unsigned char *)"\x83\xC4\x18\x50\xFF\x75\x0C\xE8\x2A\x2A\x2A\x2A\x8D\x86\x2A\x2A\x2A\x2A\x83\xC4\x10\x6A\x00\x6A\x00",
+			"xxxxxxxx????xx????xxxxxxx",
+			(unsigned char *)"\x83\xC4\x18\x50\xFF\x75\x0C\x90\x90\x90\x90\x90\x8D\x86\x2A\x2A\x2A\x2A\x83\xC4\x10\x6A\x00\x6A\x00",
+			"-------+++++-------------",
 #elif defined KE_ARCH_X64
 			// lea rsi, "Scorch"; mov rdi, r12; call UTIL_DecalTrace; mov rdi, rbx; xor edx, edx; pxor xmm0, xmm0 (CS:S build 11345315)
 			(unsigned char *)"\x48\x8D\x35\x2A\x2A\x2A\x2A\x4C\x89\xE7\xE8\x2A\x2A\x2A\x2A\x48\x89\xDF\x31\xD2\x66\x0F\xEF\xC0",
@@ -946,10 +952,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN10CPlantedC47ExplodeEP10CGameTracei",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\xE8\x2A\x2A\x2A\x2A\x8B\x45\x0C\x83\xC4\x0C\x6A\x00\x6A\x00",
-			"x????xxxxxxxxxx",
-			(unsigned char *)"\x90\x90\x90\x90\x90\x8B\x45\x0C\x83\xC4\x0C\x6A\x00\x6A\x00",
-			"+++++----------",
+			// add esp, 0x18; push eax ("Scorch"); push [ebp+0xC]; call UTIL_DecalTrace; add esp, 0xC; push 0; push 0 (CS:S build 11345315)
+			(unsigned char *)"\x83\xC4\x18\x50\xFF\x75\x0C\xE8\x2A\x2A\x2A\x2A\x83\xC4\x0C\x6A\x00\x6A\x00",
+			"xxxxxxxx????xxxxxxx",
+			(unsigned char *)"\x83\xC4\x18\x50\xFF\x75\x0C\x90\x90\x90\x90\x90\x83\xC4\x0C\x6A\x00\x6A\x00",
+			"-------+++++-------",
 #elif defined KE_ARCH_X64
 			// mov rdi, r14; call UTIL_DecalTrace; movss xmm3, [rip+x]; lea rdi, [r14+0xC]; xor edx, edx (CS:S build 11345315)
 			(unsigned char *)"\x4C\x89\xF7\xE8\x2A\x2A\x2A\x2A\xF3\x0F\x10\x1D\x2A\x2A\x2A\x2A\x49\x8D\x7E\x2A\x31\xD2",
@@ -963,10 +970,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN13CEnvExplosion12InputExplodeER11inputdata_t",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x68\x2A\x2A\x2A\x2A\x56\xE8\x2A\x2A\x2A\x2A\x8B\x83\x2A\x2A\x2A\x2A\x83\xC4\x10\xE9",
-			"x????xx????xx????xxxx",
-			(unsigned char *)"\x68\x2A\x2A\x2A\x2A\x56\x90\x90\x90\x90\x90\x8B\x83\x2A\x2A\x2A\x2A\x83\xC4\x10\xE9",
-			"------+++++----------",
+			// lea eax, [ebx+"Scorch"]; push eax; push edi; call UTIL_DecalTrace; mov eax, [esi+m_spawnflags]; add esp, 0x10; jmp (CS:S build 11345315)
+			(unsigned char *)"\x8D\x83\x2A\x2A\x2A\x2A\x50\x57\xE8\x2A\x2A\x2A\x2A\x8B\x86\x2A\x2A\x2A\x2A\x83\xC4\x10\xE9",
+			"xx????xxx????xx????xxxx",
+			(unsigned char *)"\x8D\x83\x2A\x2A\x2A\x2A\x50\x57\x90\x90\x90\x90\x90\x8B\x86\x2A\x2A\x2A\x2A\x83\xC4\x10\xE9",
+			"--------+++++----------",
 #elif defined KE_ARCH_X64
 			// mov rdi, rbx; call UTIL_DecalTrace; mov eax, [r13+0x20C] (CS:S build 11345315)
 			(unsigned char *)"\x48\x89\xDF\xE8\x2A\x2A\x2A\x2A\x41\x8B\x85\x0C\x02\x00\x00",
@@ -986,10 +994,10 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		{
 			"_ZN6CCSBot23FindMostDangerousThreatEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x83\xF9\x10\x0F\x9C\xC0\x01\xC1",
+			(unsigned char *)"\x83\xFE\x10\x0F\x9C\xC0\x01\xC6",
 			"xxxxxxxx",
-			(unsigned char *)"\x83\xF9\x0F\x0F\x9C\xC0\x01\xC1",
-			"--+-----", // cmp ecx, 16 -> cmp ecx, 15
+			(unsigned char *)"\x83\xFE\x0F\x0F\x9C\xC0\x01\xC6",
+			"--+-----", // cmp esi, 16 -> cmp esi, 15
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\x31\xC0\x83\xFE\x10\x0F\x9C\xC0\x01\xC6",
 			"xxxxxxxxxx",
@@ -998,7 +1006,7 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 #endif
 			SERVER_BIN,
 #if defined KE_ARCH_X86
-			0x1C80 // the cmp is at +0x1658 in a 0x18A8 byte function (CS:S build 11003710)
+			0x2400 // the cmp is at +0x1DA6 in a 0x23D1 byte function (CS:S build 11345315)
 #elif defined KE_ARCH_X64
 			0x2400 // the cmp is at +0x1DE4 in a 0x23C9 byte function (CS:S build 11345315)
 #endif
@@ -1038,10 +1046,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 			// 2: only select CT spawnpoints
 			"_ZN9CCSPlayer19EntSelectSpawnPointEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x74\x57\x83\xEC\x0C\x53\xE8\xDE\x26\xCA\xFF\x83\xC4\x10\x83\xF8\x02\x0F\x84",
-			"x?xx?xx????xx?xx?xx",
-			(unsigned char *)"\xEB\x57\x83\xEC\x0C\x53\xE8\xDE\x26\xCA\xFF\x83\xC4\x10\x83\xF8\x02\x0F\x84",
-			"+------------------",
+			// cmp eax, 3 (TEAM_CT); je rel32 <CT spawn path> -> nop; jmp rel32 (same displacement, same end address) (CS:S build 11345315)
+			(unsigned char *)"\x83\xF8\x03\x0F\x84\x2A\x2A\x2A\x2A\x83\xEC\x0C\x56\xE8\x2A\x2A\x2A\x2A\x83\xC4\x10\x83\xF8\x02",
+			"xxxxx????xxxxx????xxxxxx",
+			(unsigned char *)"\x83\xF8\x03\x90\xE9\x2A\x2A\x2A\x2A\x83\xEC\x0C\x56\xE8\x2A\x2A\x2A\x2A\x83\xC4\x10\x83\xF8\x02",
+			"---++-------------------",
 #elif defined KE_ARCH_X64
 			// cmp eax, 3 (TEAM_CT); je rel32 <CT spawn path> -> nop; jmp rel32 (same displacement, same end address) (CS:S build 11345315)
 			(unsigned char *)"\x83\xF8\x03\x0F\x84\x2A\x2A\x2A\x2A\x48\x89\xDF\xE8\x2A\x2A\x2A\x2A\x83\xF8\x02",
@@ -1055,10 +1064,12 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 			// 3: don't check if we have T spawns
 			"_ZN12CCSGameRules18NeededPlayersCheckERb",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x74\x0A\x8B\x83\x94\x02\x00\x00\x85\xC0\x75\x4A\x83\xEC\x0C\x68\x08\x07\x94\x00\xE8\xB9\x49\x52\x00\x5A\x59",
-			"xxxx????xxxxxx?x????x????xx",
-			(unsigned char *)"\x75\x54\x8B\x83\x94\x02\x00\x00\x85\xC0\x75\x4A\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90",
-			"++----------+++++++++++++++",
+			// je +0xA -> jne +0x5B (same target as the second jne: the "teams have players" path), and NOP only the call to Msg:
+			// the lea/sub/push/pop around it stay, so the stack stays balanced (CS:S build 11345315)
+			(unsigned char *)"\x74\x0A\x8B\x86\x2A\x2A\x2A\x2A\x85\xC0\x75\x51\x8D\x83\x2A\x2A\x2A\x2A\x83\xEC\x0C\x50\xE8\x2A\x2A\x2A\x2A",
+			"xxxx????xxxxxx????xxxxx????",
+			(unsigned char *)"\x75\x5B\x8B\x86\x2A\x2A\x2A\x2A\x85\xC0\x75\x51\x8D\x83\x2A\x2A\x2A\x2A\x83\xEC\x0C\x50\x90\x90\x90\x90\x90",
+			"++--------------------+++++",
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\x74\x0A\x8B\x8F\xC8\x02\x00\x00\x85\xC9\x75\x4F\x48\x8D\x3D\x90\x75\x1F\x00\x31\xC0\xE8\x11\x02\xB3\xFF",
 			"xxxx????xxxxxxx????xxx????",
@@ -1101,10 +1112,11 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 			// 12: Always transmit point_viewcontrol (for debugging)
 			"_ZN14CTriggerCamera19UpdateTransmitStateEv",
 #if defined KE_ARCH_X86
-			(unsigned char *)"\x74\x16",
-			"xx",
-			(unsigned char *)"\xEB\x16",
-			"+-",
+			// cmp dword ptr [eax+m_state], 1; je -> jmp (CS:S build 11345315)
+			(unsigned char *)"\x83\xB8\x2A\x2A\x2A\x2A\x01\x74\x2A",
+			"xx????xx?",
+			(unsigned char *)"\x83\xB8\x2A\x2A\x2A\x2A\x01\xEB\x2A",
+			"-------+-",
 #elif defined KE_ARCH_X64
 			(unsigned char *)"\x83\xBF\x2A\x2A\x2A\x2A\x01\x74\x0F",
 			"xx????xxx",
