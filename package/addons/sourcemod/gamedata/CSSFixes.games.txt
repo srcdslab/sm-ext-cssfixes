@@ -94,6 +94,13 @@
 				"linux"		"@_ZN6CKnife11SwingOrStabEb"
 				"linux64"	"@_ZN6CKnife11SwingOrStabEb"
 			}
+
+			"variant_t_Set"
+			{
+				"library"	"server"
+				"linux"		"@_ZN9variant_t3SetE11_fieldtypesPv"
+				"linux64"	"@_ZN9variant_t3SetE11_fieldtypesPv"
+			}
 		}
 	}
 }
