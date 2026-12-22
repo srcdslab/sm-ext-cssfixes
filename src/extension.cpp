@@ -173,6 +173,28 @@ struct variant_hax
 	const char *pszValue;
 };
 
+// Full layout of variant_t (game/server/variant_t.h)
+struct variant_data_t
+{
+	union
+	{
+		bool bVal;
+		const char *iszVal;
+		int iVal;
+		float flVal;
+		float vecVal[3];
+		unsigned int rgbaVal;
+	};
+	unsigned int eVal; // CHandle<CBaseEntity>
+	int fieldType;
+};
+
+#if defined KE_ARCH_X64
+static_assert(sizeof(variant_data_t) == 24 && offsetof(variant_data_t, fieldType) == 20, "variant_t layout mismatch");
+#else
+static_assert(sizeof(variant_data_t) == 20 && offsetof(variant_data_t, fieldType) == 16, "variant_t layout mismatch");
+#endif
+
 struct ResponseContext_t
 {
 	string_t m_iszName;
@@ -224,6 +246,7 @@ CDetour *g_pDetour_CTraceFilterSimple = NULL;
 CDetour *g_pDetour_KeyValue = NULL;
 CDetour *g_pDetour_FireBullets = NULL;
 CDetour *g_pDetour_SwingOrStab = NULL;
+CDetour *g_pDetour_VariantSet = NULL;
 int g_SH_SkipTwoEntitiesShouldHitEntity = 0;
 int g_SH_SimpleShouldHitEntity = 0;
 
@@ -240,6 +263,19 @@ DETOUR_DECL_MEMBER1(DETOUR_InputTestActivator, void, inputdata_t *, inputdata)
 		return;
 
 	DETOUR_MEMBER_CALL(DETOUR_InputTestActivator)(inputdata);
+}
+
+/* Fix logic_case OnDefault firing without its value: variant_t::Set has no FIELD_INPUT case and voids the variant.
+ * COutputVariant::Set (only used by m_OnDefault) is the only caller passing FIELD_INPUT, with a variant_t as data. */
+DETOUR_DECL_MEMBER2(DETOUR_VariantSet, void, int, fieldType, void *, pData)
+{
+	if (fieldType == FIELD_INPUT && pData)
+	{
+		*(variant_data_t *)this = *(const variant_data_t *)pData;
+		return;
+	}
+
+	DETOUR_MEMBER_CALL(DETOUR_VariantSet)(fieldType, pData);
 }
 
 const char *pszNonEdicts[] =
@@ -657,6 +693,14 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		return false;
 	}
 
+	g_pDetour_VariantSet = DETOUR_CREATE_MEMBER(DETOUR_VariantSet, "variant_t_Set");
+	if (g_pDetour_VariantSet == NULL)
+	{
+		snprintf(error, maxlength, "Could not create detour for variant_t_Set");
+		SDK_OnUnload();
+		return false;
+	}
+
 	g_pDetour_InputTestActivator->EnableDetour();
 	g_pDetour_PostConstructor->EnableDetour();
 	g_pDetour_CreateEntityByName->EnableDetour();
@@ -666,6 +710,7 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 	g_pDetour_KeyValue->EnableDetour();
 	g_pDetour_FireBullets->EnableDetour();
 	g_pDetour_SwingOrStab->EnableDetour();
+	g_pDetour_VariantSet->EnableDetour();
 
 	// The offset between the vtable address of a class and the first function is 8 in x86 and 16 in x64
 	int vtable_offset = 8;
@@ -1326,6 +1371,12 @@ void CSSFixes::SDK_OnUnload()
 	{
 		g_pDetour_SwingOrStab->Destroy();
 		g_pDetour_SwingOrStab = NULL;
+	}
+
+	if (g_pDetour_VariantSet != NULL)
+	{
+		g_pDetour_VariantSet->Destroy();
+		g_pDetour_VariantSet = NULL;
 	}
 
 	if (g_SH_SkipTwoEntitiesShouldHitEntity)

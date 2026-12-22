@@ -65,6 +65,27 @@ A NaN angle turns `i` into `0x80000000`. On x86 the 32-bit address wraps and `co
 the read lands 8 GiB before the table and `CCSBot::FeelerReflexAdjustment` crashes in `BotSIN`.
 `BotSIN` and `BotCOS` convert the angle to a 64-bit register instead, so a NaN reads `cosTable[0]` like on x86 and valid angles are unchanged.
 
+#### File: game/server/variant_t.cpp
+
+```C
+void variant_t::Set( fieldtype_t ftype, void *data )
+{
+	fieldType = ftype;
+
+	switch ( ftype )
+	{
+[...]
+	default:
+		bVal = false;
+		fieldType = FIELD_VOID;
+		break;
+	}
+}
+```
+There is no **FIELD_INPUT** case, so the **OnDefault** output of `logic_case` always fires with an empty value: without a parameter
+override, a `math_counter` `SetValue` fails with `!! ERROR: bad input/output link` and a string input gets an empty string.
+With **FIELD_INPUT**, the variant is now copied as-is, like in [ValveSoftware/source-sdk-2013#2236](https://github.com/ValveSoftware/source-sdk-2013/pull/2236).
+
 # Configuration
 In cstrike/cfg/server.cfg add this
 ```
