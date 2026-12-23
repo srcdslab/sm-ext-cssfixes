@@ -101,6 +101,49 @@
 				"linux"		"@_ZN9variant_t3SetE11_fieldtypesPv"
 				"linux64"	"@_ZN9variant_t3SetE11_fieldtypesPv"
 			}
+
+			"CHLTVDirector_AnalyzeCameras"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CHLTVDirector14AnalyzeCamerasEv"
+				"linux64"	"@_ZN13CHLTVDirector14AnalyzeCamerasEv"
+			}
+
+			"CHLTVDirector_StartFixedCameraShot"
+			{
+				"library"	"server"
+				"linux"		"@_ZN13CHLTVDirector20StartFixedCameraShotEii"
+				"linux64"	"@_ZN13CHLTVDirector20StartFixedCameraShotEii"
+			}
+
+			"CGlobalEntityList_FindEntityByClassname"
+			{
+				"library"	"server"
+				"linux"		"@_ZN17CGlobalEntityList21FindEntityByClassnameEP11CBaseEntityPKcP17IEntityFindFilter"
+				"linux64"	"@_ZN17CGlobalEntityList21FindEntityByClassnameEP11CBaseEntityPKcP17IEntityFindFilter"
+			}
+
+			"gEntList"
+			{
+				"library"	"server"
+				"linux"		"@gEntList"
+				"linux64"	"@gEntList"
+			}
+		}
+
+		"Offsets"
+		{
+			"CHLTVDirector::m_nNumFixedCameras"
+			{
+				"linux"		"64"
+				"linux64"	"92"
+			}
+
+			"CHLTVDirector::m_pFixedCameras"
+			{
+				"linux"		"68"
+				"linux64"	"96"
+			}
 		}
 	}
 }

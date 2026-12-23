@@ -86,6 +86,21 @@ There is no **FIELD_INPUT** case, so the **OnDefault** output of `logic_case` al
 override, a `math_counter` `SetValue` fails with `!! ERROR: bad input/output link` and a string input gets an empty string.
 With **FIELD_INPUT**, the variant is now copied as-is, like in [ValveSoftware/source-sdk-2013#2236](https://github.com/ValveSoftware/source-sdk-2013/pull/2236).
 
+#### File: game/server/hltvdirector.cpp
+
+```C
+void CHLTVDirector::AnalyzeCameras()
+[...]
+		CBaseEntity *pCamera = m_pFixedCameras[ iCameraIndex ];
+[...]
+		Vector vCamPos = pCamera->GetAbsOrigin();
+[...]
+```
+**m_pFixedCameras** holds raw pointers and is only filled on level init. When a map removes a `point_viewcontrol` during play,
+SourceTV keeps using the freed entity and the server can hang in `CBaseEntity::CalcAbsolutePosition` until the watchdog kills it.
+Removed cameras are now dropped from the list before `AnalyzeCameras` and `StartFixedCameraShot` use it, and a shot queued for a
+camera index that no longer exists is skipped.
+
 # Configuration
 In cstrike/cfg/server.cfg add this
 ```

@@ -247,6 +247,8 @@ CDetour *g_pDetour_KeyValue = NULL;
 CDetour *g_pDetour_FireBullets = NULL;
 CDetour *g_pDetour_SwingOrStab = NULL;
 CDetour *g_pDetour_VariantSet = NULL;
+CDetour *g_pDetour_AnalyzeCameras = NULL;
+CDetour *g_pDetour_StartFixedCameraShot = NULL;
 int g_SH_SkipTwoEntitiesShouldHitEntity = 0;
 int g_SH_SimpleShouldHitEntity = 0;
 
@@ -276,6 +278,78 @@ DETOUR_DECL_MEMBER2(DETOUR_VariantSet, void, int, fieldType, void *, pData)
 	}
 
 	DETOUR_MEMBER_CALL(DETOUR_VariantSet)(fieldType, pData);
+}
+
+/* Fix SourceTV using freed cameras: CHLTVDirector::m_pFixedCameras holds raw pointers and is only filled on level init,
+ * so a point_viewcontrol removed during play stays in it until the next map. */
+#define MAX_NUM_CAMERAS 64 // game/server/hltvdirector.h
+
+typedef CBaseEntity *(*FindEntityByClassname_t)(void *pEntityList, CBaseEntity *pStartEntity, const char *szName, void *pFilter);
+
+FindEntityByClassname_t g_pFindEntityByClassname = NULL;
+void *g_pEntityList = NULL;
+int g_iNumFixedCamerasOffset = 0;
+int g_iFixedCamerasOffset = 0;
+
+// Drops the removed cameras from the director's list and returns how many are left.
+// The stored pointers are only compared with the live entities, never dereferenced.
+// BuildCameraList isn't used for this because it also turns every camera back towards its target.
+int RemoveDeadFixedCameras(void *pDirector)
+{
+	int &iNumCameras = *(int *)((uint8_t *)pDirector + g_iNumFixedCamerasOffset);
+	CBaseEntity **ppCameras = (CBaseEntity **)((uint8_t *)pDirector + g_iFixedCamerasOffset);
+
+	// More than the array can hold means the offsets are outdated: leave the memory alone
+	if (iNumCameras <= 0 || iNumCameras > MAX_NUM_CAMERAS)
+		return iNumCameras;
+
+	bool bAlive[MAX_NUM_CAMERAS] = {};
+	CBaseEntity *pCamera = NULL;
+
+	while ((pCamera = g_pFindEntityByClassname(g_pEntityList, pCamera, "point_viewcontrol", NULL)) != NULL)
+	{
+		for (int i = 0; i < iNumCameras; i++)
+		{
+			if (ppCameras[i] == pCamera)
+				bAlive[i] = true;
+		}
+	}
+
+	int iAlive = 0;
+	for (int i = 0; i < iNumCameras; i++)
+	{
+		if (bAlive[i])
+			ppCameras[iAlive++] = ppCameras[i];
+	}
+
+	if (iAlive != iNumCameras)
+	{
+		if (g_SvLogs->GetInt())
+			g_pSM->LogMessage(myself, "Dropped %d removed point_viewcontrol from the SourceTV director", iNumCameras - iAlive);
+
+		for (int i = iAlive; i < iNumCameras; i++)
+			ppCameras[i] = NULL;
+
+		iNumCameras = iAlive;
+	}
+
+	return iAlive;
+}
+
+DETOUR_DECL_MEMBER0(DETOUR_AnalyzeCameras, void)
+{
+	RemoveDeadFixedCameras(this);
+
+	DETOUR_MEMBER_CALL(DETOUR_AnalyzeCameras)();
+}
+
+DETOUR_DECL_MEMBER2(DETOUR_StartFixedCameraShot, void, int, iCamera, int, iTarget)
+{
+	// iCamera comes from a hltv_rank_camera event up to tv_delay old: it can be past the end of a list that shrank since
+	if (iCamera < 0 || iCamera >= RemoveDeadFixedCameras(this))
+		return;
+
+	DETOUR_MEMBER_CALL(DETOUR_StartFixedCameraShot)(iCamera, iTarget);
 }
 
 const char *pszNonEdicts[] =
@@ -701,6 +775,44 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		return false;
 	}
 
+	if (!g_pGameConf->GetMemSig("CGlobalEntityList_FindEntityByClassname", (void **)(&g_pFindEntityByClassname)) || !g_pFindEntityByClassname)
+	{
+		snprintf(error, maxlength, "Failed to find CGlobalEntityList_FindEntityByClassname");
+		SDK_OnUnload();
+		return false;
+	}
+
+	if (!g_pGameConf->GetMemSig("gEntList", &g_pEntityList) || !g_pEntityList)
+	{
+		snprintf(error, maxlength, "Failed to find gEntList");
+		SDK_OnUnload();
+		return false;
+	}
+
+	if (!g_pGameConf->GetOffset("CHLTVDirector::m_nNumFixedCameras", &g_iNumFixedCamerasOffset) ||
+		!g_pGameConf->GetOffset("CHLTVDirector::m_pFixedCameras", &g_iFixedCamerasOffset))
+	{
+		snprintf(error, maxlength, "Failed to find the CHLTVDirector camera list offsets");
+		SDK_OnUnload();
+		return false;
+	}
+
+	g_pDetour_AnalyzeCameras = DETOUR_CREATE_MEMBER(DETOUR_AnalyzeCameras, "CHLTVDirector_AnalyzeCameras");
+	if (g_pDetour_AnalyzeCameras == NULL)
+	{
+		snprintf(error, maxlength, "Could not create detour for CHLTVDirector_AnalyzeCameras");
+		SDK_OnUnload();
+		return false;
+	}
+
+	g_pDetour_StartFixedCameraShot = DETOUR_CREATE_MEMBER(DETOUR_StartFixedCameraShot, "CHLTVDirector_StartFixedCameraShot");
+	if (g_pDetour_StartFixedCameraShot == NULL)
+	{
+		snprintf(error, maxlength, "Could not create detour for CHLTVDirector_StartFixedCameraShot");
+		SDK_OnUnload();
+		return false;
+	}
+
 	g_pDetour_InputTestActivator->EnableDetour();
 	g_pDetour_PostConstructor->EnableDetour();
 	g_pDetour_CreateEntityByName->EnableDetour();
@@ -711,6 +823,8 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 	g_pDetour_FireBullets->EnableDetour();
 	g_pDetour_SwingOrStab->EnableDetour();
 	g_pDetour_VariantSet->EnableDetour();
+	g_pDetour_AnalyzeCameras->EnableDetour();
+	g_pDetour_StartFixedCameraShot->EnableDetour();
 
 	// The offset between the vtable address of a class and the first function is 8 in x86 and 16 in x64
 	int vtable_offset = 8;
@@ -1377,6 +1491,18 @@ void CSSFixes::SDK_OnUnload()
 	{
 		g_pDetour_VariantSet->Destroy();
 		g_pDetour_VariantSet = NULL;
+	}
+
+	if (g_pDetour_AnalyzeCameras != NULL)
+	{
+		g_pDetour_AnalyzeCameras->Destroy();
+		g_pDetour_AnalyzeCameras = NULL;
+	}
+
+	if (g_pDetour_StartFixedCameraShot != NULL)
+	{
+		g_pDetour_StartFixedCameraShot->Destroy();
+		g_pDetour_StartFixedCameraShot = NULL;
 	}
 
 	if (g_SH_SkipTwoEntitiesShouldHitEntity)
