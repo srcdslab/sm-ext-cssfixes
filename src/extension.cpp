@@ -54,11 +54,13 @@
 		#define ENGINE_BIN 		"bin/engine_srv.so"
 		#define LIBTIER0_BIN	"bin/libtier0_srv.so"
 		#define DEDICATED_BIN	"bin/dedicated_srv.so"
+		#define VSCRIPT_BIN		"bin/vscript_srv.so"
 	#elif defined KE_ARCH_X64
 		#define SERVER_BIN 		"cstrike/bin/linux64/server_srv.so"
 		#define ENGINE_BIN 		"bin/linux64/engine_srv.so"
 		#define LIBTIER0_BIN	"bin/linux64/libtier0_srv.so"
 		#define DEDICATED_BIN	"bin/linux64/dedicated_srv.so"
+		#define VSCRIPT_BIN		"bin/linux64/vscript_srv.so"
 	#else
 		#error "unsupported architecture"
 	#endif
@@ -195,6 +197,27 @@ static_assert(sizeof(variant_data_t) == 24 && offsetof(variant_data_t, fieldType
 static_assert(sizeof(variant_data_t) == 20 && offsetof(variant_data_t, fieldType) == 16, "variant_t layout mismatch");
 #endif
 
+// Full layout of ScriptVariant_t (public/vscript/variant.h)
+struct script_variant_t
+{
+	union
+	{
+		void *pData;
+		unsigned char padding[8];
+	};
+	short type;
+	unsigned short flags;
+};
+
+static_assert(offsetof(script_variant_t, type) == 8 && offsetof(script_variant_t, flags) == 10, "ScriptVariant_t layout mismatch");
+
+// tagSQObject (squirrel.h)
+struct script_object_t
+{
+	int type;
+	void *pValue;
+};
+
 struct ResponseContext_t
 {
 	string_t m_iszName;
@@ -249,6 +272,9 @@ CDetour *g_pDetour_SwingOrStab = NULL;
 CDetour *g_pDetour_VariantSet = NULL;
 CDetour *g_pDetour_AnalyzeCameras = NULL;
 CDetour *g_pDetour_StartFixedCameraShot = NULL;
+CDetour *g_pDetour_ScriptTraceLineEx = NULL;
+CDetour *g_pDetour_ScriptTraceHull = NULL;
+CDetour *g_pDetour_ScriptGetValue = NULL;
 int g_SH_SkipTwoEntitiesShouldHitEntity = 0;
 int g_SH_SimpleShouldHitEntity = 0;
 
@@ -350,6 +376,119 @@ DETOUR_DECL_MEMBER2(DETOUR_StartFixedCameraShot, void, int, iCamera, int, iTarge
 		return;
 
 	DETOUR_MEMBER_CALL(DETOUR_StartFixedCameraShot)(iCamera, iTarget);
+}
+
+/* Fix the VScript functions TraceLineEx and TraceHull leaking every value they read from their table.
+ * CSquirrelVM::GetValue references the Squirrel object, then hands out a copy of it for a Vector (or a string). Script_TraceLineEx
+ * and Script_TraceHull never release that copy, and ReleaseValue couldn't drop the reference anyway: the copy doesn't know the object.
+ * Each new Vector stays referenced until the map change, and the VM's reference table is rebuilt at once each time it doubles.
+ * While one of the two functions runs, its values are read here so that both the reference and the copy can be released. */
+#define SCRIPT_VARIANT_COPIED 0x01 // SV_FREE, public/vscript/variant.h
+#define SCRIPT_VARIANT_HANDLE 31 // FIELD_HSCRIPT, public/vscript/variant.h
+#define SCRIPT_OBJECT_NULL 0x01000001 // OT_NULL, squirrel.h
+#define MAX_SCRIPT_TRACE_VALUES 6 // TraceHull reads start, end, hullmin, hullmax, mask and ignore
+
+typedef script_object_t (*ScriptLookupObject_t)(void *pVM, const char *pszKey, void *hScope, bool bAddRef, bool bRawGet);
+typedef bool (*ScriptConvertToVariant_t)(void *pSquirrelVM, script_object_t object, script_variant_t *pValue);
+typedef void (*ScriptReleaseValue_t)(void *pVM, script_variant_t *pValue);
+typedef uintptr_t (*ScriptReleaseObject_t)(void *pSquirrelVM, script_object_t *pObject);
+
+ScriptLookupObject_t g_pScriptLookupObject = NULL;
+ScriptConvertToVariant_t g_pScriptConvertToVariant = NULL;
+ScriptReleaseValue_t g_pScriptReleaseValue = NULL;
+ScriptReleaseObject_t g_pScriptReleaseObject = NULL;
+
+struct ScriptTraceScope
+{
+	ScriptTraceScope() : pParent(pCurrent) { pCurrent = this; }
+
+	~ScriptTraceScope()
+	{
+		pCurrent = pParent;
+
+		for (int i = 0; i < iValues; i++)
+			g_pScriptReleaseValue(pVM, &values[i]);
+	}
+
+	ScriptTraceScope *pParent;
+	void *pVM = NULL;
+	script_variant_t *pResult = NULL; // The trace function's only ScriptVariant_t, reused for every key
+	script_variant_t values[MAX_SCRIPT_TRACE_VALUES] = {};
+	int iValues = 0;
+
+	static ScriptTraceScope *pCurrent;
+};
+ScriptTraceScope *ScriptTraceScope::pCurrent = NULL;
+
+DETOUR_DECL_MEMBER3(DETOUR_ScriptGetValue, bool, void *, hScope, const char *, pszKey, script_variant_t *, pValue)
+{
+	ScriptTraceScope *pScope = ScriptTraceScope::pCurrent;
+
+	if (!pScope)
+		return DETOUR_MEMBER_CALL(DETOUR_ScriptGetValue)(hScope, pszKey, pValue);
+
+	// Reading "start" is the first thing both functions do
+	if (!pScope->pResult)
+	{
+		pScope->pVM = this;
+		pScope->pResult = pValue;
+	}
+
+	// A metamethod of the table can run any script while the trace function reads it: leave the other callers alone
+	if (pValue != pScope->pResult || pScope->iValues >= MAX_SCRIPT_TRACE_VALUES)
+		return DETOUR_MEMBER_CALL(DETOUR_ScriptGetValue)(hScope, pszKey, pValue);
+
+	// Same as CSquirrelVM::GetValue, into a variant that is released once the trace is done
+	void *pSquirrelVM = *(void **)((uint8_t *)this + sizeof(void *));
+	script_object_t object = g_pScriptLookupObject(this, pszKey, hScope, true, false);
+
+	script_variant_t &value = pScope->values[pScope->iValues++];
+	g_pScriptConvertToVariant(pSquirrelVM, object, &value);
+
+	// A copy doesn't need the object anymore. Otherwise the variant holds the reference and ReleaseValue drops it.
+	if (value.flags & SCRIPT_VARIANT_COPIED)
+		g_pScriptReleaseObject(pSquirrelVM, &object);
+
+	// The trace function only borrows the value: without the flag it can't free it. Handles are given without their type,
+	// which isn't checked for "ignore", so that a ReleaseValue added there by a game update wouldn't release them twice.
+	pValue->pData = value.pData;
+	pValue->type = value.type == SCRIPT_VARIANT_HANDLE ? 0 : value.type;
+	pValue->flags = 0;
+
+	return object.type != SCRIPT_OBJECT_NULL;
+}
+
+DETOUR_DECL_STATIC1(DETOUR_ScriptTraceLineEx, bool, void *, hTable)
+{
+	ScriptTraceScope scope;
+	return DETOUR_STATIC_CALL(DETOUR_ScriptTraceLineEx)(hTable);
+}
+
+DETOUR_DECL_STATIC1(DETOUR_ScriptTraceHull, bool, void *, hTable)
+{
+	ScriptTraceScope scope;
+	return DETOUR_STATIC_CALL(DETOUR_ScriptTraceHull)(hTable);
+}
+
+bool FindScriptFunction(const char *pSymbol, void **ppAddress, char *error, size_t maxlength)
+{
+	void *pBinary = dlopen(VSCRIPT_BIN, RTLD_NOW);
+	if (!pBinary)
+	{
+		snprintf(error, maxlength, "Could not dlopen %s", VSCRIPT_BIN);
+		return false;
+	}
+
+	*ppAddress = memutils->ResolveSymbol(pBinary, pSymbol);
+	dlclose(pBinary);
+
+	if (!*ppAddress)
+	{
+		snprintf(error, maxlength, "Could not find %s in %s", pSymbol, VSCRIPT_BIN);
+		return false;
+	}
+
+	return true;
 }
 
 const char *pszNonEdicts[] =
@@ -813,6 +952,41 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 		return false;
 	}
 
+	void *pScriptGetValue = NULL;
+	if (!FindScriptFunction("_ZN11CSquirrelVM8GetValueEP9HSCRIPT__PKcP12CVariantBaseI24CVariantDefaultAllocatorE", &pScriptGetValue, error, maxlength) ||
+		!FindScriptFunction("_ZN11CSquirrelVM12LookupObjectEPKcP9HSCRIPT__bb", (void **)(&g_pScriptLookupObject), error, maxlength) ||
+		!FindScriptFunction("_ZN11CSquirrelVM16ConvertToVariantEP4SQVM11tagSQObjectP12CVariantBaseI24CVariantDefaultAllocatorE", (void **)(&g_pScriptConvertToVariant), error, maxlength) ||
+		!FindScriptFunction("_ZN11CSquirrelVM12ReleaseValueER12CVariantBaseI24CVariantDefaultAllocatorE", (void **)(&g_pScriptReleaseValue), error, maxlength) ||
+		!FindScriptFunction("sq_release", (void **)(&g_pScriptReleaseObject), error, maxlength))
+	{
+		SDK_OnUnload();
+		return false;
+	}
+
+	g_pDetour_ScriptGetValue = CDetourManager::CreateDetour(GET_MEMBER_CALLBACK(DETOUR_ScriptGetValue), GET_MEMBER_TRAMPOLINE(DETOUR_ScriptGetValue), pScriptGetValue);
+	if (g_pDetour_ScriptGetValue == NULL)
+	{
+		snprintf(error, maxlength, "Could not create detour for CSquirrelVM::GetValue");
+		SDK_OnUnload();
+		return false;
+	}
+
+	g_pDetour_ScriptTraceLineEx = DETOUR_CREATE_STATIC(DETOUR_ScriptTraceLineEx, "Script_TraceLineEx");
+	if (g_pDetour_ScriptTraceLineEx == NULL)
+	{
+		snprintf(error, maxlength, "Could not create detour for Script_TraceLineEx");
+		SDK_OnUnload();
+		return false;
+	}
+
+	g_pDetour_ScriptTraceHull = DETOUR_CREATE_STATIC(DETOUR_ScriptTraceHull, "Script_TraceHull");
+	if (g_pDetour_ScriptTraceHull == NULL)
+	{
+		snprintf(error, maxlength, "Could not create detour for Script_TraceHull");
+		SDK_OnUnload();
+		return false;
+	}
+
 	g_pDetour_InputTestActivator->EnableDetour();
 	g_pDetour_PostConstructor->EnableDetour();
 	g_pDetour_CreateEntityByName->EnableDetour();
@@ -825,6 +999,9 @@ bool CSSFixes::SDK_OnLoad(char *error, size_t maxlength, bool late)
 	g_pDetour_VariantSet->EnableDetour();
 	g_pDetour_AnalyzeCameras->EnableDetour();
 	g_pDetour_StartFixedCameraShot->EnableDetour();
+	g_pDetour_ScriptGetValue->EnableDetour();
+	g_pDetour_ScriptTraceLineEx->EnableDetour();
+	g_pDetour_ScriptTraceHull->EnableDetour();
 
 	// The offset between the vtable address of a class and the first function is 8 in x86 and 16 in x64
 	int vtable_offset = 8;
@@ -1503,6 +1680,24 @@ void CSSFixes::SDK_OnUnload()
 	{
 		g_pDetour_StartFixedCameraShot->Destroy();
 		g_pDetour_StartFixedCameraShot = NULL;
+	}
+
+	if (g_pDetour_ScriptTraceLineEx != NULL)
+	{
+		g_pDetour_ScriptTraceLineEx->Destroy();
+		g_pDetour_ScriptTraceLineEx = NULL;
+	}
+
+	if (g_pDetour_ScriptTraceHull != NULL)
+	{
+		g_pDetour_ScriptTraceHull->Destroy();
+		g_pDetour_ScriptTraceHull = NULL;
+	}
+
+	if (g_pDetour_ScriptGetValue != NULL)
+	{
+		g_pDetour_ScriptGetValue->Destroy();
+		g_pDetour_ScriptGetValue = NULL;
 	}
 
 	if (g_SH_SkipTwoEntitiesShouldHitEntity)
