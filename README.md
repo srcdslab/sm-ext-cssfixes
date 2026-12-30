@@ -101,6 +101,22 @@ SourceTV keeps using the freed entity and the server can hang in `CBaseEntity::C
 Removed cameras are now dropped from the list before `AnalyzeCameras` and `StartFixedCameraShot` use it, and a shot queued for a
 camera index that no longer exists is skipped.
 
+#### File: game/server/vscript_server.cpp
+
+```C
+static bool Script_TraceLineEx( HSCRIPT hTable )
+[...]
+	ScriptVariant_t rval;
+[...]
+	if (g_pScriptVM->GetValue( hTable, "start", &rval ) )
+		vStart = rval;
+[...]
+```
+**CSquirrelVM::GetValue** takes a reference on the Squirrel object, then returns a copy of the Vector. `TraceLineEx` and `TraceHull` never release
+the copy, and **ReleaseValue** could not drop the reference: the copy doesn't know which object it came from. Every new Vector given to a trace
+stays in the VM's reference table until the map change, and that table is rebuilt in one go each time it doubles: longer and longer lag spikes.
+While one of these two functions runs, both the reference and the copy are now released. Scripts and trace results are unchanged.
+
 # Configuration
 In cstrike/cfg/server.cfg add this
 ```

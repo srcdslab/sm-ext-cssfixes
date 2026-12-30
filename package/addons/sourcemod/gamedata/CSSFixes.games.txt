@@ -116,6 +116,20 @@
 				"linux64"	"@_ZN13CHLTVDirector20StartFixedCameraShotEii"
 			}
 
+			"Script_TraceLineEx"
+			{
+				"library"	"server"
+				"linux"		"@_ZL18Script_TraceLineExP9HSCRIPT__"
+				"linux64"	"@_ZL18Script_TraceLineExP9HSCRIPT__"
+			}
+
+			"Script_TraceHull"
+			{
+				"library"	"server"
+				"linux"		"@_ZL16Script_TraceHullP9HSCRIPT__"
+				"linux64"	"@_ZL16Script_TraceHullP9HSCRIPT__"
+			}
+
 			"CGlobalEntityList_FindEntityByClassname"
 			{
 				"library"	"server"
